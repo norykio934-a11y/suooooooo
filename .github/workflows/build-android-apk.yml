@@ -1,4 +1,4 @@
-name: Build Godot 4.3 Phase 5 Trailer Edition APK (Echoes of Khartoum)
+name: Build Godot 4.3 Phase 10 AAA UI, Smartphone & Free Roam Exit Fix APK (Echoes of Khartoum)
 
 on:
   workflow_dispatch:
@@ -87,16 +87,16 @@ jobs:
         run: |
           "$HOME/godot/godot" --headless --path . --import
           if [ "$EXPORT_MODE" = "release" ]; then
-            "$HOME/godot/godot" --headless --path . --export-release "Android" build/EchoesKhartoum-Godot4-Phase5.apk
+            "$HOME/godot/godot" --headless --path . --export-release "Android" build/EchoesKhartoum-Godot4-Phase10.apk
           else
-            "$HOME/godot/godot" --headless --path . --export-debug "Android" build/EchoesKhartoum-Godot4-Phase5.apk
+            "$HOME/godot/godot" --headless --path . --export-debug "Android" build/EchoesKhartoum-Godot4-Phase10.apk
           fi
-          ls -lh build/EchoesKhartoum-Godot4-Phase5.apk
+          ls -lh build/EchoesKhartoum-Godot4-Phase10.apk
 
-      - name: Upload Native Godot 4 Phase 5 Trailer Edition APK
+      - name: Upload Native Godot 4 Phase 10 AAA UI, Smartphone & Free Roam Exit Fix APK
         uses: actions/upload-artifact@v4
         with:
-          name: Echoes-Khartoum-Godot4-Phase5-APK
+          name: Echoes-Khartoum-Godot4-Phase10-APK
           if-no-files-found: error
           path: build/*.apk
 
