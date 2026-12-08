@@ -656,7 +656,7 @@ func _make_action_btn(txt: String, bg: Color, cb: Callable) -> Button:
 	var sb := StyleBoxFlat.new(); sb.bg_color = bg; sb.border_color = Color(0.92, 0.72, 0.20, 0.7)
 	sb.set_border_width_all(1); sb.set_corner_radius_all(10); sb.set_content_margin_all(6)
 	b.add_theme_stylebox_override("normal", sb)
-	var sbh := sb.duplicate(); sbh.bg_color = bg.lightened(0.16)
+	var sbh: StyleBoxFlat = sb.duplicate() as StyleBoxFlat; sbh.bg_color = bg.lightened(0.16)
 	b.add_theme_stylebox_override("hover", sbh); b.add_theme_stylebox_override("pressed", sbh)
 	b.add_theme_font_size_override("font_size", 15); b.add_theme_color_override("font_color", Color.WHITE)
 	b.pressed.connect(cb)

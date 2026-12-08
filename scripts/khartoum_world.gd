@@ -836,9 +836,9 @@ func compute_gps_route(start_pos: Vector3, end_pos: Vector3) -> Dictionary:
 	var h_dist: Array[float] = [0.0]
 
 	while not h_node.is_empty():
-		var u := h_node[0]
-		var last_n := h_node.pop_back()
-		var last_d := h_dist.pop_back()
+		var u: int = h_node[0]
+		var last_n: int = int(h_node.pop_back())
+		var last_d: float = float(h_dist.pop_back())
 		if not h_node.is_empty():
 			var idx := 0
 			var sz := h_node.size()

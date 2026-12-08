@@ -86,7 +86,7 @@ func _mk_btn(txt: String, bg: Color, cb: Callable) -> Button:
 	sb.bg_color = bg; sb.border_color = Color(0.92, 0.72, 0.20, 0.65)
 	sb.set_border_width_all(1); sb.set_corner_radius_all(9); sb.set_content_margin_all(6)
 	b.add_theme_stylebox_override("normal", sb)
-	var sbh := sb.duplicate(); sbh.bg_color = bg.lightened(0.18)
+	var sbh: StyleBoxFlat = sb.duplicate() as StyleBoxFlat; sbh.bg_color = bg.lightened(0.18)
 	b.add_theme_stylebox_override("hover", sbh); b.add_theme_stylebox_override("pressed", sbh)
 	b.add_theme_font_size_override("font_size", 14); b.add_theme_color_override("font_color", Color.WHITE)
 	b.pressed.connect(cb)

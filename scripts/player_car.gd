@@ -89,7 +89,7 @@ func _mk_sfx(path: String, vol_db: float, looping: bool) -> AudioStreamPlayer:
 	if not ResourceLoader.exists(path):
 		return null
 	var p := AudioStreamPlayer.new()
-	var s := load(path)
+	var s: Resource = load(path)
 	if looping and s is AudioStreamWAV:
 		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	p.stream = s
