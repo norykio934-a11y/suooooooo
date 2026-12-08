@@ -72,6 +72,7 @@ var _interior_rig: Dictionary = {}
 var _active_cfg: Dictionary = {}
 var _driver_ik: DriverIKController
 var _driver_node: Node3D
+var _exterior_model: Node3D
 
 func setup(w: KhartoumWorld, cam: Camera3D) -> void:
 	world = w
@@ -214,6 +215,9 @@ func cycle_camera() -> String:
 	cam_mode = (cam_mode + 1) % 3
 	cabin_look_yaw = 0.0
 	cabin_look_pitch = 0.0
+	if _driver_ik != null:
+		_driver_ik.set_first_person(cam_mode == CamMode.HOOD)
+	_sync_hood_glass_visibility()
 	if cam_mode == CamMode.CHASE: return "كاميرا: خلف السيارة"
 	if cam_mode == CamMode.HOOD: return "كاميرا: منظور داخلي (كابينة 3D)"
 	return "كاميرا: درون سينمائي"
@@ -255,6 +259,7 @@ func _rebuild_vehicle_mesh() -> void:
 	_tail_mat = null
 	_interior_rig.clear()
 	_driver_node = null
+	_exterior_model = null
 
 	var spec: Dictionary = vehicle_specs[vehicle_index]
 	var vid := str(spec["id"])
@@ -274,6 +279,7 @@ func _rebuild_vehicle_mesh() -> void:
 			inst.position = _active_cfg["model_offset"]
 			model_pivot.add_child(inst)
 			_chassis_pivot.add_child(model_pivot)
+			_exterior_model = model_pivot
 
 			# Bind native steering wheel node if present (e.g., steering_5 in Taxi 1)
 			var steer_node_name := str(_active_cfg["existing_steering_node"])
@@ -313,6 +319,16 @@ func _rebuild_vehicle_mesh() -> void:
 			if _driver_ik != null:
 				_driver_ik.setup(_driver_node)
 				_driver_ik.set_first_person(cam_mode == CamMode.HOOD)
+	_sync_hood_glass_visibility()
+
+func _sync_hood_glass_visibility() -> void:
+	var is_hood := (cam_mode == CamMode.HOOD)
+	var vid := str(vehicle_specs[vehicle_index]["id"])
+	var hide_opaque_shell := is_hood and (vid == "hilux" or vid == "hiace")
+	if _exterior_model != null and is_instance_valid(_exterior_model):
+		_exterior_model.visible = not hide_opaque_shell
+	if _interior_rig.has("cabin_glass_root") and _interior_rig["cabin_glass_root"] != null:
+		(_interior_rig["cabin_glass_root"] as Node3D).visible = hide_opaque_shell
 
 func _physics_process(delta: float) -> void:
 	var dt := minf(delta, 0.05)

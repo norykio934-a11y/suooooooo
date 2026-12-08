@@ -15,7 +15,7 @@ const CONFIGS := {
 		"glb": "res://models/hilux.glb",
 		"scale": 0.0105,
 		"model_offset": Vector3(0.0, -0.01, 0.0),
-		"model_rot_y": 0.0,
+		"model_rot_y": PI,
 		"steer_type": "wheel",
 		"existing_steering_node": "",
 		"wheel_nodes": [],
@@ -300,6 +300,34 @@ static func build_interior(cfg: Dictionary, existing_steering: Node3D = null) ->
 	wheel.add_child(rig["left_grip"]); wheel.add_child(rig["right_grip"]); wheel.add_child(rig["horn_target"])
 
 	rig["steer_pivot"] = sp; rig["steer_rotator"] = wheel; rig["horn_pad"] = horn_pad
+	# Crystal-clear transparent windshield + A-pillars for HOOD interior camera (pickup & bus)
+	var cabin_glass_root := Node3D.new()
+	cabin_glass_root.name = "ClearCabinGlassFrame"
+	cabin_glass_root.visible = false
+	root.add_child(cabin_glass_root)
+	if style == "pickup" or style == "bus":
+		var mat_clear_glass := StandardMaterial3D.new()
+		mat_clear_glass.albedo_color = Color(0.68, 0.86, 0.96, 0.14)
+		mat_clear_glass.roughness = 0.06
+		mat_clear_glass.metallic = 0.15
+		mat_clear_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat_clear_glass.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var gw := 1.78 if style == "bus" else 1.56
+		var gh := 0.86 if style == "bus" else 0.68
+		var gz := s_pos.z - (0.34 if style == "bus" else 0.44)
+		var gy := cam_pos.y + 0.06
+		var ws_m := BoxMesh.new(); ws_m.size = Vector3(gw, gh, 0.018)
+		_mesh(cabin_glass_root, ws_m, mat_clear_glass, Vector3(0.0, gy, gz), Vector3(-16.0 if style == "pickup" else -6.0, 0.0, 0.0))
+		var pil_m := BoxMesh.new(); pil_m.size = Vector3(0.075, gh + 0.12, 0.08)
+		for px in [-gw * 0.5, gw * 0.5]:
+			_mesh(cabin_glass_root, pil_m, mat_dash, Vector3(px, gy, gz + 0.03), Vector3(-16.0 if style == "pickup" else -6.0, 0.0, 0.0))
+		var roof_m := BoxMesh.new(); roof_m.size = Vector3(gw + 0.12, 0.08, 0.55)
+		_mesh(cabin_glass_root, roof_m, mat_dash, Vector3(0.0, gy + gh * 0.52, gz + 0.24))
+		if style == "pickup":
+			var hood_m := BoxMesh.new(); hood_m.size = Vector3(1.52, 0.08, 1.35)
+			_mesh(cabin_glass_root, hood_m, _mk(Color("#3a4238"), 0.45, 0.35), Vector3(0.0, s_pos.y - 0.04, gz - 0.72), Vector3(4.0, 0.0, 0.0))
+	rig["cabin_glass_root"] = cabin_glass_root
+
 	return rig
 
 static func _build_gauge(parent: Node3D, pos: Vector3, radius: float, mat_ring: Material, mat_bg: Material, mat_needle: Material) -> Dictionary:

@@ -273,7 +273,7 @@ func set_radio_station(idx: int, announce := true) -> void:
 			if stream is AudioStreamWAV:
 				stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			_radio_player.stream = stream
-			_radio_player.volume_db = linear_to_db(maxf(0.01, radio_volume * 0.65))
+			_radio_player.volume_db = linear_to_db(maxf(0.05, radio_volume)) + 2.0
 			if not adhan_playing:
 				_radio_player.play()
 		if announce:
@@ -282,7 +282,7 @@ func set_radio_station(idx: int, announce := true) -> void:
 
 func set_radio_volume(v: float) -> void:
 	radio_volume = clampf(v, 0.0, 1.0)
-	_radio_player.volume_db = linear_to_db(maxf(0.01, radio_volume * 0.65))
+	_radio_player.volume_db = linear_to_db(maxf(0.05, radio_volume)) + 2.0
 	save_career()
 
 func toggle_adhan_enabled() -> bool:
@@ -300,7 +300,7 @@ func trigger_adhan(prayer_name: String) -> void:
 		_radio_paused_for_adhan = true
 		_radio_player.stream_paused = true
 	_adhan_player.stream = load(path)
-	_adhan_player.volume_db = linear_to_db(maxf(0.05, radio_volume * 0.90))
+	_adhan_player.volume_db = linear_to_db(maxf(0.10, radio_volume)) + 4.0
 	_adhan_player.play()
 	adhan_started.emit(prayer_name)
 	toast_requested.emit("حان الآن موعد " + prayer_name + " حسب توقيت الخرطوم")

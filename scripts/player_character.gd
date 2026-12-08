@@ -295,18 +295,25 @@ func _physics_process(delta: float) -> void:
 		char_yaw = lerp_angle(char_yaw, cam_yaw, minf(1.0, dt * 18.0))
 		_rig.rotation.y = char_yaw
 
-	var amp := (0.72 if sprinting else 0.45) if move_mag > 0.05 else 0.0
+	var amp := (0.58 if sprinting else 0.36) if move_mag > 0.05 else 0.0
 	var sw := sin(anim_phase) * amp
+	if _rig != null:
+		_rig.position.y = absf(sin(anim_phase)) * (0.06 if sprinting else 0.03) if move_mag > 0.05 else 0.0
 	if _skel != null and is_instance_valid(_skel):
-		_set_sb("l_upleg", Vector3(0.0, 0.0, sw))
-		_set_sb("r_upleg", Vector3(0.0, 0.0, sw))
-		_set_sb("l_leg", Vector3(0.0, 0.0, -absf(sw) * 0.65))
-		_set_sb("r_leg", Vector3(0.0, 0.0, absf(sw) * 0.65))
-		_set_sb("l_arm", Vector3(0.0, -sw * 0.65, 0.0))
+		_set_sb("l_upleg", Vector3(sw, 0.0, 0.0))
+		_set_sb("r_upleg", Vector3(-sw, 0.0, 0.0))
+		_set_sb("l_leg", Vector3(maxf(0.0, -sw) * 0.75, 0.0, 0.0))
+		_set_sb("r_leg", Vector3(maxf(0.0, sw) * 0.75, 0.0, 0.0))
+		_set_sb("l_arm", Vector3(-sw * 0.55, 0.0, 0.0))
 		if aiming_timer > 0.0:
-			_set_sb("r_arm", Vector3(0.0, -1.25 - _recoil_kick, -0.35))
+			_set_sb("r_arm", Vector3(-1.15 - _recoil_kick, 0.0, 0.0))
 		else:
-			_set_sb("r_arm", Vector3(0.0, sw * 0.65, 0.0))
+			_set_sb("r_arm", Vector3(sw * 0.45, 0.0, 0.0))
+	if weapon_mount != null and is_instance_valid(weapon_mount) and _skel != null:
+		var aim_y := 1.32 if aiming_timer > 0.0 else 1.16
+		var aim_z := -0.44 if aiming_timer > 0.0 else -0.34
+		weapon_mount.position = Vector3(0.24, aim_y + sin(anim_phase * 2.0) * 0.015 * amp, aim_z)
+		weapon_mount.rotation = Vector3(_recoil_kick * 0.6, 0.0, 0.0)
 	elif _arm_l and _leg_l:
 		_leg_l.rotation.x = sw; _leg_r.rotation.x = -sw
 		_arm_l.rotation.x = -sw * 0.8
@@ -356,12 +363,9 @@ func _bind_soldier_skeleton(inst: Node3D) -> void:
 			_skel_bones[k] = idx
 			_skel_rest[k] = _skel.get_bone_rest(idx).basis.get_rotation_quaternion()
 
-	var ba := BoneAttachment3D.new()
-	ba.bone_name = "QuickRigCharacter3_RightHand_019"
-	_skel.add_child(ba)
 	weapon_mount = Node3D.new()
-	weapon_mount.scale = Vector3.ONE * (1.0 / 0.0092)
-	ba.add_child(weapon_mount)
+	weapon_mount.position = Vector3(0.24, 1.16, -0.34)
+	_rig.add_child(weapon_mount)
 
 func _set_sb(k: String, euler_rad: Vector3) -> void:
 	if _skel != null and _skel_bones.has(k):
