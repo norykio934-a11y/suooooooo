@@ -1,10 +1,10 @@
 extends Node3D
 class_name TrafficManager
 
-# ==================== NATIVE GODOT 4.3 100%-ON-ASPHALT SUDANESE AI TRAFFIC ====================
-# Reads the exact same unified 744-node, 812-edge Khartoum road graph that renders the asphalt!
-# Spawns Sudanese Hiace minibuses, Hilux pickups, Rakshas, Yellow Taxis & Sedans driving in right-hand
-# lanes across all 9 Nile bridges, braking politely for the player with zero off-road shortcuts!
+# ==================== PHASE 11: DENSE SUDANESE TRAFFIC (TAXIS, BUSES & RAKSHAS) ====================
+# - Spawns dense street traffic of Taxis, Buses, Rakshas & Sedans across Khartoum roads & bridges
+# - Zombie Pickup Truck ("hilux") is 100% exclusive to the player and never spawned in street AI
+# - Multi-lane offset per road edge so streets look lively and busy without blocking lanes
 
 var _nodes: Array = []
 var _adj: Array = []
@@ -27,39 +27,39 @@ func setup(world_data: Dictionary) -> void:
 	var ei := 0
 	while ei + 3 < gE.size():
 		var a := int(gE[ei]); var b := int(gE[ei + 1]); var tier := int(gE[ei + 2]); var is_br := int(gE[ei + 3])
-		if is_br != 2: # Keep public AI out of private SafeHouse driveway
+		if is_br != 2:
 			var ax := float(_nodes[a * 2]); var az := float(_nodes[a * 2 + 1])
 			var bx := float(_nodes[b * 2]); var bz := float(_nodes[b * 2 + 1])
 			var slen := sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az))
 			if slen >= 4.0:
-				var lane := 3.4 if tier == 3 else (2.7 if tier == 2 else 2.1)
+				var lane := 3.6 if tier == 3 else (2.8 if tier == 2 else 2.2)
 				_adj[a].append({"to": b, "len": slen, "lane": lane})
 				_adj[b].append({"to": a, "len": slen, "lane": lane})
 				_edges.append({"a": a, "b": b, "mx": (ax + bx) * 0.5, "mz": (az + bz) * 0.5, "len": slen, "lane": lane})
 		ei += 4
 
 	_create_mats()
-	var count := 16 if OS.has_feature("mobile") else 26
-	var kinds := ["hiace", "hilux", "raksha", "taxi", "sedan", "hiace", "raksha", "taxi"]
+	var count := 38 if OS.has_feature("mobile") else 64
+	var kinds := ["taxi", "bus", "raksha", "taxi", "bus", "raksha", "sedan", "taxi", "raksha", "bus"]
 	for i in range(count):
 		_spawn_car(kinds[i % kinds.size()], i)
 
 func _mk_m(c: Color, unshaded := false) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = c
-	m.roughness = 0.55
+	m.roughness = 0.52
 	if unshaded: m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	return m
 
 func _create_mats() -> void:
-	_mats["white"]  = _mk_m(Color(0.95, 0.96, 0.98))
-	_mats["silver"] = _mk_m(Color(0.76, 0.80, 0.85))
+	_mats["white"]  = _mk_m(Color(0.96, 0.97, 0.99))
+	_mats["silver"] = _mk_m(Color(0.78, 0.82, 0.87))
 	_mats["dark"]   = _mk_m(Color(0.14, 0.17, 0.22))
-	_mats["glass"]  = _mk_m(Color(0.20, 0.28, 0.36))
-	_mats["yellow"] = _mk_m(Color(0.96, 0.78, 0.12))
-	_mats["red"]    = _mk_m(Color(0.82, 0.16, 0.16))
-	_mats["green"]  = _mk_m(Color(0.10, 0.52, 0.24))
-	_mats["blue"]   = _mk_m(Color(0.16, 0.38, 0.84))
+	_mats["glass"]  = _mk_m(Color(0.18, 0.28, 0.38))
+	_mats["yellow"] = _mk_m(Color(0.98, 0.78, 0.10))
+	_mats["red"]    = _mk_m(Color(0.84, 0.16, 0.16))
+	_mats["green"]  = _mk_m(Color(0.08, 0.54, 0.26))
+	_mats["blue"]   = _mk_m(Color(0.14, 0.40, 0.86))
 	_mats["hl"]     = _mk_m(Color(1.0, 0.96, 0.74), true)
 	_mats["tl"]     = _mk_m(Color(0.95, 0.18, 0.16), true)
 
@@ -74,44 +74,50 @@ func _spawn_car(kind: String, idx: int) -> void:
 	var spd := 12.5
 	var half_l := 2.4
 
-	# Local +Z is forward for atan2(dx, dz) alignment
 	if kind == "raksha":
 		var col: Material = _mats["yellow"] if idx % 2 == 0 else _mats["red"]
 		_add_b(g, Vector3(0, 0.68, 0), Vector3(1.36, 0.80, 2.30), col)
 		_add_b(g, Vector3(0, 1.42, -0.15), Vector3(1.34, 0.78, 1.90), _mats["dark"])
 		_add_b(g, Vector3(0, 0.68, 1.16), Vector3(0.42, 0.20, 0.08), _mats["hl"])
 		_add_b(g, Vector3(0, 0.68, -1.16), Vector3(1.00, 0.18, 0.08), _mats["tl"])
-		spd = 9.5 + float(idx % 3) * 1.1
+		spd = 10.2 + float(idx % 4) * 1.1
 		half_l = 1.35
-	elif kind == "hiace":
-		_add_b(g, Vector3(0, 1.20, 0), Vector3(1.90, 1.70, 4.85), _mats["white"])
-		_add_b(g, Vector3(0, 1.04, 0), Vector3(1.94, 0.26, 4.88), _mats["green"] if idx % 2 == 0 else _mats["red"])
-		_add_b(g, Vector3(0, 1.60, 0.1), Vector3(1.93, 0.58, 4.20), _mats["glass"])
-		_add_b(g, Vector3(0, 0.85, 2.44), Vector3(1.55, 0.22, 0.08), _mats["hl"])
-		_add_b(g, Vector3(0, 0.88, -2.44), Vector3(1.65, 0.22, 0.08), _mats["tl"])
-		spd = 11.8 + float(idx % 4) * 1.2
-		half_l = 2.6
-	elif kind == "hilux":
-		_add_b(g, Vector3(0, 0.80, 0), Vector3(1.88, 0.78, 4.75), _mats["white"] if idx % 2 == 0 else _mats["silver"])
-		_add_b(g, Vector3(0, 1.50, 0.35), Vector3(1.76, 0.72, 2.00), _mats["white"])
-		_add_b(g, Vector3(0, 1.50, 0.38), Vector3(1.80, 0.50, 1.70), _mats["glass"])
-		_add_b(g, Vector3(0, 0.86, 2.39), Vector3(1.55, 0.22, 0.08), _mats["hl"])
-		_add_b(g, Vector3(0, 0.88, -2.39), Vector3(1.65, 0.22, 0.08), _mats["tl"])
-		spd = 13.5 + float(idx % 4) * 1.3
-		half_l = 2.5
+	elif kind == "bus":
+		var is_city_bus := (idx % 3 == 0)
+		var bw := 2.15 if is_city_bus else 1.92
+		var bh := 2.15 if is_city_bus else 1.72
+		var bl := 6.60 if is_city_bus else 4.90
+		_add_b(g, Vector3(0, bh * 0.5 + 0.25, 0), Vector3(bw, bh, bl), _mats["white"])
+		_add_b(g, Vector3(0, bh * 0.45 + 0.25, 0), Vector3(bw + 0.05, 0.28, bl + 0.04), _mats["green"] if idx % 2 == 0 else _mats["blue"])
+		_add_b(g, Vector3(0, bh * 0.72 + 0.25, 0.12), Vector3(bw + 0.03, 0.62, bl * 0.84), _mats["glass"])
+		_add_b(g, Vector3(0, 0.88, bl * 0.5 + 0.04), Vector3(1.65, 0.22, 0.08), _mats["hl"])
+		_add_b(g, Vector3(0, 0.90, -bl * 0.5 - 0.04), Vector3(1.75, 0.22, 0.08), _mats["tl"])
+		spd = 11.2 + float(idx % 4) * 1.1
+		half_l = bl * 0.52
+	elif kind == "taxi":
+		_add_b(g, Vector3(0, 0.72, 0), Vector3(1.80, 0.72, 4.25), _mats["yellow"])
+		_add_b(g, Vector3(0, 0.74, 0), Vector3(1.83, 0.14, 4.27), _mats["dark"])
+		_add_b(g, Vector3(0, 1.36, -0.14), Vector3(1.62, 0.64, 2.10), _mats["yellow"])
+		_add_b(g, Vector3(0, 1.36, -0.14), Vector3(1.66, 0.46, 1.85), _mats["glass"])
+		_add_b(g, Vector3(0, 0.78, 2.14), Vector3(1.48, 0.20, 0.08), _mats["hl"])
+		_add_b(g, Vector3(0, 0.80, -2.14), Vector3(1.58, 0.20, 0.08), _mats["tl"])
+		spd = 13.4 + float(idx % 5) * 1.2
+		half_l = 2.2
 	else:
-		var cols := [_mats["yellow"], _mats["white"], _mats["silver"], _mats["blue"], _mats["dark"]]
-		var col: Material = _mats["yellow"] if kind == "taxi" else cols[idx % cols.size()]
+		var cols := [_mats["white"], _mats["silver"], _mats["blue"], _mats["dark"]]
+		var col: Material = cols[idx % cols.size()]
 		_add_b(g, Vector3(0, 0.72, 0), Vector3(1.78, 0.70, 4.20), col)
 		_add_b(g, Vector3(0, 1.34, -0.14), Vector3(1.60, 0.62, 2.10), col)
 		_add_b(g, Vector3(0, 1.34, -0.14), Vector3(1.64, 0.46, 1.85), _mats["glass"])
 		_add_b(g, Vector3(0, 0.76, 2.12), Vector3(1.45, 0.20, 0.08), _mats["hl"])
 		_add_b(g, Vector3(0, 0.78, -2.12), Vector3(1.55, 0.20, 0.08), _mats["tl"])
-		spd = 12.6 + float(idx % 5) * 1.1
+		spd = 13.0 + float(idx % 5) * 1.2
 		half_l = 2.2
 
+	var lane_spread := ((float(idx % 3) - 1.0) * 1.15)
 	var car := {
-		"node": g, "from": 0, "to": 1, "t": randf(), "len": 40.0, "lane": 2.6,
+		"node": g, "from": 0, "to": 1, "t": randf(), "len": 40.0,
+		"lane": 2.6 + lane_spread, "lane_spread": lane_spread,
 		"base_spd": spd, "spd": spd, "half_l": half_l, "x": 0.0, "z": 0.0, "yaw": 0.0, "tyaw": 0.0
 	}
 	_relocate_car(car, _safe_house_pos, true)
@@ -123,7 +129,7 @@ func _pick_edge(focus: Vector3, min_d: float, max_d: float) -> Dictionary:
 	var min2 := min_d * min_d
 	var max2 := max_d * max_d
 	var tot := _edges.size()
-	for _k in range(30):
+	for _k in range(36):
 		var e: Dictionary = _edges[randi() % tot]
 		var dx := float(e["mx"]) - focus.x
 		var dz := float(e["mz"]) - focus.z
@@ -132,28 +138,28 @@ func _pick_edge(focus: Vector3, min_d: float, max_d: float) -> Dictionary:
 			return e
 	var best: Dictionary = _edges[0]
 	var best_d2 := INF
-	for i in range(0, tot, 3):
+	for i in range(0, tot, 2):
 		var e: Dictionary = _edges[i]
 		var dx := float(e["mx"]) - focus.x
 		var dz := float(e["mz"]) - focus.z
 		var d2 := dx * dx + dz * dz
 		if d2 >= min2 and d2 <= max2:
 			return e
-		if d2 < best_d2 and d2 > 3600.0:
+		if d2 < best_d2 and d2 > 2500.0:
 			best_d2 = d2
 			best = e
 	return best
 
 func _relocate_car(car: Dictionary, focus: Vector3, initial := false) -> void:
-	var e := _pick_edge(focus, 70.0 if initial else 105.0, 250.0 if initial else 285.0)
+	var e := _pick_edge(focus, 45.0 if initial else 95.0, 265.0 if initial else 300.0)
 	if e.is_empty(): return
 	var rev := randf() < 0.5
 	car["from"] = int(e["b"]) if rev else int(e["a"])
 	car["to"] = int(e["a"]) if rev else int(e["b"])
 	car["len"] = maxf(6.0, float(e["len"]))
-	car["lane"] = float(e["lane"])
+	car["lane"] = float(e["lane"]) + float(car.get("lane_spread", 0.0)) * 0.55
 	car["t"] = randf() if initial else 0.05
-	car["spd"] = float(car["base_spd"]) * 0.7
+	car["spd"] = float(car["base_spd"]) * 0.75
 	_sync_car(car, true, 0.016)
 
 func _sync_car(car: Dictionary, snap := false, dt := 0.016) -> void:
@@ -182,7 +188,7 @@ func tick(delta: float, player_car: PlayerCar) -> void:
 	for i in range(_cars.size()):
 		var car: Dictionary = _cars[i]
 		var cx := float(car["x"]); var cz := float(car["z"])
-		if (cx - px) * (cx - px) + (cz - pz) * (cz - pz) > 315.0 * 315.0:
+		if (cx - px) * (cx - px) + (cz - pz) * (cz - pz) > 330.0 * 330.0:
 			_relocate_car(car, player_car.position, false)
 			continue
 
@@ -190,27 +196,25 @@ func tick(delta: float, player_car: PlayerCar) -> void:
 		var tyaw := float(car["tyaw"])
 		var fx := sin(tyaw); var fz := cos(tyaw)
 
-		# Wide polite braking cone for player car
 		var to_px := px - cx; var to_pz := pz - cz
 		var ahead_p := to_px * fx + to_pz * fz
 		var side_p := absf(to_px * fz - to_pz * fx)
-		if ahead_p > -1.0 and ahead_p < 22.0 and side_p < 3.8:
-			want_spd = 0.0 if ahead_p < 12.5 else want_spd * 0.35
+		if ahead_p > -1.0 and ahead_p < 20.0 and side_p < 3.4:
+			want_spd = 0.0 if ahead_p < 11.5 else want_spd * 0.40
 
-		# Check other AI cars ahead
 		if want_spd > 0.0:
 			for j in range(_cars.size()):
 				if i == j: continue
 				var o: Dictionary = _cars[j]
 				var ox := float(o["x"]) - cx; var oz := float(o["z"]) - cz
-				if ox * ox + oz * oz > 225.0: continue
+				if ox * ox + oz * oz > 196.0: continue
 				var ahead_o := ox * fx + oz * fz
 				var side_o := absf(ox * fz - oz * fx)
-				if ahead_o > 0.5 and ahead_o < 14.0 and side_o < 2.5:
-					want_spd = 0.0 if ahead_o < 7.5 else minf(want_spd, float(o["spd"]) * 0.8)
+				if ahead_o > 0.5 and ahead_o < 12.0 and side_o < 2.2:
+					want_spd = 0.0 if ahead_o < 6.5 else minf(want_spd, float(o["spd"]) * 0.85)
 
 		var cur_spd := float(car["spd"])
-		var rate := 8.5 if want_spd < cur_spd else 4.2
+		var rate := 8.5 if want_spd < cur_spd else 4.5
 		cur_spd = lerpf(cur_spd, want_spd, minf(1.0, dt * rate))
 		car["spd"] = cur_spd
 		car["t"] = float(car["t"]) + (cur_spd * dt) / float(car["len"])
@@ -247,14 +251,13 @@ func tick(delta: float, player_car: PlayerCar) -> void:
 			car["to"] = int(picked["to"])
 			car["t"] = 0.0
 			car["len"] = maxf(6.0, float(picked["len"]))
-			car["lane"] = float(picked["lane"])
+			car["lane"] = float(picked["lane"]) + float(car.get("lane_spread", 0.0)) * 0.55
 
 		_sync_car(car, false, dt)
 
-		# Gentle bump separation if player collides with AI car
 		var vx := px - float(car["x"]); var vz := pz - float(car["z"])
 		var dist := sqrt(vx * vx + vz * vz)
-		var min_d := float(car["half_l"]) + 1.5
+		var min_d := float(car["half_l"]) + 1.4
 		if dist > 0.01 and dist < min_d:
 			var push := (min_d - dist) * 0.55
 			player_car.position.x += (vx / dist) * push

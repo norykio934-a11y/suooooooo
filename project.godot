@@ -6,7 +6,7 @@ config_version=5
 [application]
 
 config/name="الأصداء: الخرطوم 00:00"
-config/description="الأصداء: الخرطوم 00:00 — نسخة التحكم الاحترافي والدركسيون وصوت المحرك (Godot 4.3 المرحلة العاشرة — واجهة احترافية 3D، هاتف ذكي مطوّر، وإصلاح النزول والركوب في الوضع الحر)"
+config/description="الأصداء: الخرطوم 00:00 — نسخة التحكم الاحترافي والدركسيون وصوت المحرك (Godot 4.3 المرحلة الحادية عشرة — زحمة الخرطوم الحقيقية (تكاسي، بصات، ركشات ومشاة) وبوكس الزومبي خاص باللاعب)"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
 config/icon="res://textures/icon.png"

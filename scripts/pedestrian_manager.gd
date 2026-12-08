@@ -48,7 +48,7 @@ func setup(world_data: Dictionary) -> void:
 
 	var sh: Dictionary = world_data.get("safeHouse", {"x": 886, "z": -9})
 	var init_pos := Vector3(float(sh["x"]), 0.0, float(sh["z"]))
-	var count := 12 if OS.has_feature("mobile") else 22
+	var count := 38 if OS.has_feature("mobile") else 65
 	for i in range(count):
 		_spawn_ped(i, init_pos)
 
@@ -143,15 +143,15 @@ func tick(delta: float, focus_pos: Vector3) -> void:
 	_anim_t += dt
 	for ped in _peds:
 		var dx := float(ped["x"]) - focus_pos.x; var dz := float(ped["z"]) - focus_pos.z
-		if dx * dx + dz * dz > 190.0 * 190.0:
-			_relocate_ped(ped, focus_pos, false)
+		if dx * dx + dz * dz > 210.0 * 210.0:
+			_relocate_ped(ped, focus_pos, true)
 			continue
 		ped["t"] = float(ped["t"]) + (float(ped["spd"]) * dt) / float(ped["len"])
 		if float(ped["t"]) >= 1.0:
 			var cur_u := int(ped["to"]); var prev_u := int(ped["from"])
 			var nbrs: Array = _adj[cur_u]
 			if nbrs.is_empty():
-				_relocate_ped(ped, focus_pos, false)
+				_relocate_ped(ped, focus_pos, true)
 				continue
 			var choices := []
 			for n in nbrs:
