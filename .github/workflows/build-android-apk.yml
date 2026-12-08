@@ -64,6 +64,8 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
 
+          # Guarantee clean trailing newline in export_presets.cfg before appending keystore
+          printf '\n' >> export_presets.cfg
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
             echo "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > "$HOME/.android/release.keystore"
             cat >> export_presets.cfg <<EOF
@@ -97,3 +99,4 @@ jobs:
           name: Echoes-Khartoum-Godot4-Phase5-APK
           if-no-files-found: error
           path: build/*.apk
+
