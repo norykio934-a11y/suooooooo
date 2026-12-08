@@ -1,0 +1,99 @@
+name: Build Godot 4.3 Phase 5 Trailer Edition APK (Echoes of Khartoum)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+env:
+  GODOT_VERSION: "4.3"
+  GODOT_RELEASE: "stable"
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Download Godot 4.3-stable & Android Export Templates
+        run: |
+          mkdir -p "$HOME/godot" "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}" "$HOME/.config/godot"
+          wget -q "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-${GODOT_RELEASE}/Godot_v${GODOT_VERSION}-${GODOT_RELEASE}_linux.x86_64.zip" -O /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d "$HOME/godot"
+          chmod +x "$HOME/godot/Godot_v${GODOT_VERSION}-${GODOT_RELEASE}_linux.x86_64"
+          mv "$HOME/godot/Godot_v${GODOT_VERSION}-${GODOT_RELEASE}_linux.x86_64" "$HOME/godot/godot"
+
+          wget -q "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-${GODOT_RELEASE}/Godot_v${GODOT_VERSION}-${GODOT_RELEASE}_export_templates.tpz" -O /tmp/templates.tpz
+          unzip -q /tmp/templates.tpz -d /tmp/tpl_unpack
+          mv /tmp/tpl_unpack/templates/* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}/"
+          rm -rf /tmp/godot.zip /tmp/templates.tpz /tmp/tpl_unpack
+
+      - name: Configure Android SDK & Keystore for Godot 4.3
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          mkdir -p build "$HOME/.android"
+          rm -f "$HOME/.android/debug.keystore"
+          keytool -genkey -v -keystore "$HOME/.android/debug.keystore" \
+            -storepass android -alias androiddebugkey -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+          SDK_PATH="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          JAVA_PATH="${JAVA_HOME}"
+          echo "Using ANDROID_SDK=$SDK_PATH JAVA_HOME=$JAVA_PATH"
+
+          cat > "$HOME/.config/godot/editor_settings-4.3.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "${SDK_PATH}"
+          export/android/java_sdk_path = "${JAVA_PATH}"
+          export/android/debug_keystore = "$HOME/.android/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > "$HOME/.android/release.keystore"
+            cat >> export_presets.cfg <<EOF
+          keystore/release="$HOME/.android/release.keystore"
+          keystore/release_user="${KEY_ALIAS}"
+          keystore/release_password="${KEY_PASSWORD}"
+          EOF
+            echo "EXPORT_MODE=release" >> $GITHUB_ENV
+          else
+            cat >> export_presets.cfg <<EOF
+          keystore/debug="$HOME/.android/debug.keystore"
+          keystore/debug_user="androiddebugkey"
+          keystore/debug_password="android"
+          EOF
+            echo "EXPORT_MODE=debug" >> $GITHUB_ENV
+          fi
+
+      - name: Import Project Resources & Export Native Android APK
+        run: |
+          "$HOME/godot/godot" --headless --path . --import
+          if [ "$EXPORT_MODE" = "release" ]; then
+            "$HOME/godot/godot" --headless --path . --export-release "Android" build/EchoesKhartoum-Godot4-Phase5.apk
+          else
+            "$HOME/godot/godot" --headless --path . --export-debug "Android" build/EchoesKhartoum-Godot4-Phase5.apk
+          fi
+          ls -lh build/EchoesKhartoum-Godot4-Phase5.apk
+
+      - name: Upload Native Godot 4 Phase 5 Trailer Edition APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Echoes-Khartoum-Godot4-Phase5-APK
+          if-no-files-found: error
+          path: build/*.apk
