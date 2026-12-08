@@ -9,6 +9,7 @@ var _peds: PedestrianManager
 var _life: KhartoumLifeManager
 var _echoes: EchoesManager
 var _combat: CombatManager
+var _story: StoryQuestManager
 var _hud: GameHUD
 var _menu: StartMenuUI
 var _camera: Camera3D
@@ -22,6 +23,8 @@ var _paused: bool = false
 var _game_mode: String = "freeroam"
 var _menu_angle: float = 0.0
 var _ar_font: Font
+var _use_wheel: bool = false
+const CTRL_CFG_PATH := "user://echoes_controls_cfg.cfg"
 
 var _gps_active: bool = false
 var _gps_target: Vector3 = Vector3.ZERO
@@ -77,6 +80,13 @@ func _ready() -> void:
 	_life.gps_target_requested.connect(_on_set_gps)
 	_life.gps_clear_requested.connect(_on_clear_gps)
 
+	_story = StoryQuestManager.new()
+	add_child(_story)
+	_story.setup(_life)
+	_story.toast_requested.connect(func(m: String): _hud.show_toast(m))
+	_story.gps_target_requested.connect(_on_set_gps)
+	_story.gps_clear_requested.connect(_on_clear_gps)
+
 	# 6. Midnight Echoes Waves & Combat Weapons
 	_echoes = EchoesManager.new()
 	add_child(_echoes)
@@ -86,10 +96,15 @@ func _ready() -> void:
 	add_child(_combat)
 	_combat.setup(_char, _camera, _echoes)
 
+	# Load saved steering mode (Arrows vs Interactive Steering Wheel)
+	var ccfg := ConfigFile.new()
+	if ccfg.load(CTRL_CFG_PATH) == OK:
+		_use_wheel = bool(ccfg.get_value("controls", "use_wheel", false))
+
 	# 7. Arabic Mobile HUD + Smartphone + Interactive Map
 	_hud = GameHUD.new()
 	add_child(_hud)
-	_hud.setup(_world, _car, _char, _life, ar_font)
+	_hud.setup(_world, _car, _char, _life, ar_font, _use_wheel, _story)
 	_hud.visible = false # Shown when game starts!
 	_hud.time_cycle_pressed.connect(_on_cycle_time)
 	_hud.toggle_vehicle_pressed.connect(_on_toggle_vehicle)
@@ -107,6 +122,7 @@ func _ready() -> void:
 	_hud.switch_weapon_pressed.connect(func(): _hud.show_toast("السلاح: " + _combat.cycle_weapon()))
 	_hud.heal_pressed.connect(func(): _combat.use_medkit())
 	_hud.armory_buy_pressed.connect(_on_armory_buy)
+	_hud.steer_mode_changed.connect(_on_steer_mode_changed)
 
 	# Wire Combat & Echoes Signals
 	_combat.vitals_changed.connect(func(h: float, a: float, m: int): _hud.update_vitals(h, a, m))
@@ -140,11 +156,12 @@ func _ready() -> void:
 	# 8. Cinematic Start Menu (live camera orbiting Burj Al-Fateh & Blood Rift at 00:00!)
 	_menu = StartMenuUI.new()
 	add_child(_menu)
-	_menu.setup(ar_font)
+	_menu.setup(ar_font, _use_wheel)
 	_menu.mode_selected.connect(_start_game_mode)
 	_menu.resume_pressed.connect(func(): _paused = false)
 	_menu.respawn_pressed.connect(func(): _start_game_mode(_game_mode))
 	_menu.shadows_toggled.connect(func(on: bool): _sun.shadow_enabled = on)
+	_menu.steer_mode_toggled.connect(_on_steer_mode_changed)
 	_menu.replay_intro_pressed.connect(_play_story_intro)
 
 	# Set midnight dramatic backdrop for the Title Menu
@@ -162,7 +179,8 @@ func _setup_atmosphere() -> void:
 	_sun.shadow_enabled = true
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	_sun.directional_shadow_max_distance = 48.0 if OS.has_feature("mobile") else 95.0
-	_sun.shadow_bias = 0.08
+	_sun.shadow_bias = 0.035
+	_sun.shadow_normal_bias = 0.45
 	_sun.shadow_opacity = 0.72
 	add_child(_sun)
 
@@ -209,7 +227,9 @@ func _start_game_mode(mode_id: String) -> void:
 		_echoes.stop_survival()
 		_combat.reset_for_mode(false)
 		_hud.update_wave_badge(false, 0, 0)
-		_hud.show_toast("حياة الخرطوم الحرة — افتح التلفون لبنكك، ترحال، المواصلات والراديو!")
+		var ch0: Dictionary = _story.get_current_chapter()
+		_story.track_current_chapter_gps()
+		_hud.show_toast("حياة الخرطوم الحرة • %s: %s" % [str(ch0["code"]), str(ch0["title"])])
 	_sync_sky_to_clock()
 
 func _play_story_intro() -> void:
@@ -249,8 +269,17 @@ func _on_intro_finished() -> void:
 	_sync_sky_to_clock()
 	_menu.set_menu_visible(true)
 
+func _on_steer_mode_changed(use_wheel: bool) -> void:
+	_use_wheel = use_wheel
+	var ccfg := ConfigFile.new()
+	ccfg.set_value("controls", "use_wheel", _use_wheel)
+	ccfg.save(CTRL_CFG_PATH)
+	if _hud: _hud.set_steering_wheel_mode(_use_wheel)
+	if _menu: _menu.sync_steer_label(_use_wheel)
+
 func _on_toggle_pause() -> void:
 	if _in_menu or _in_intro: return
+	_hud.clear_all_touches()
 	_paused = _menu.toggle_pause()
 
 func _on_player_died() -> void:
@@ -316,18 +345,22 @@ func _on_cycle_time() -> void:
 	_sync_sky_to_clock()
 
 func _on_toggle_vehicle() -> void:
+	if _car == null or _char == null:
+		return
 	if _car.is_player_driving:
 		var exit_p := _car.get_exit_position()
 		_car.set_driving_active(false)
 		_char.activate_at(exit_p, _car.heading)
 		_hud.set_driving_mode(false)
-		_hud.show_toast("نزلت من السيارة — استكشف الشوارع بحرية!")
+		_hud.show_toast("نزلت من المركبة — استكشف شوارع الخرطوم بحرية!")
 	else:
-		if _char.position.distance_to(_car.position) <= 8.0:
+		if _char.position.distance_to(_car.position) <= 9.0:
 			_char.deactivate()
 			_car.set_driving_active(true)
 			_hud.set_driving_mode(true)
 			_hud.show_toast("ركبت " + _car.get_vehicle_name())
+		else:
+			_hud.show_toast("اقترب من المركبة أو استدعِها من التلفون!")
 
 func _on_summon_car() -> void:
 	var focus := _car.position if _car.is_player_driving else _char.position
@@ -414,10 +447,13 @@ func _process(delta: float) -> void:
 	_world.tick_streaming(delta, focus)
 	_traffic.tick(delta, _car)
 	_peds.tick(delta, focus)
+	var is_night_now := (_life.time_hours < 5.2 or _life.time_hours >= 19.0)
 	_life.tick(delta, focus, _car.is_player_driving)
+	_story.tick(delta, focus, _in_menu or _in_intro, is_night_now)
 	_echoes.tick(delta, focus, _car, _car.is_player_driving)
 
-	var want_fire := _char.active and (_hud.is_fire_held() or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) > 0.35)
+	# Firing ONLY from dedicated Fire button on touchscreens or Joy R2 / Key X (no stray screen-tap firing!)
+	var want_fire := _char.active and (_hud.is_fire_held() or Input.is_key_pressed(KEY_X) or Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) > 0.35)
 	_combat.tick(delta, want_fire)
 
 	_sky_timer += delta

@@ -926,9 +926,18 @@ func _pt_seg_closest(px: float, pz: float, ax: float, az: float, bx: float, bz: 
 
 func _is_on_bridge(x: float, z: float) -> bool:
 	for br in _bridge_corrs:
-		var c := _pt_seg_closest(x, z, float(br[0]), float(br[1]), float(br[2]), float(br[3]))
+		var ax := float(br[0]); var az := float(br[1]); var bx := float(br[2]); var bz := float(br[3])
+		# Extend bridge corridor 22m past both endpoints so entry/exit ramps never clip river/side walls!
+		var vx := bx - ax; var vz := bz - az
+		var vlen := sqrt(vx * vx + vz * vz)
+		if vlen > 0.001:
+			var ux := vx / vlen; var uz := vz / vlen
+			ax -= ux * 22.0; az -= uz * 22.0
+			bx += ux * 22.0; bz += uz * 22.0
+		var c := _pt_seg_closest(x, z, ax, az, bx, bz)
 		var dx := x - c.x; var dz := z - c.y
-		if dx * dx + dz * dz <= float(br[4]) * float(br[4]):
+		var hw := float(br[4]) + 3.2
+		if dx * dx + dz * dz <= hw * hw:
 			return true
 	return false
 
@@ -941,7 +950,8 @@ func resolve_horizontal(x: float, z: float, radius := 1.35) -> Dictionary:
 		for rv in _river_segs:
 			var c := _pt_seg_closest(rx, rz, float(rv[0]), float(rv[1]), float(rv[2]), float(rv[3]))
 			var vx := rx - c.x; var vz := rz - c.y
-			var min_r := float(rv[4]) + radius
+			# Slight 1.8m forgiveness on river shoreline so road/bridge edges feel natural and smooth
+			var min_r := maxf(2.0, float(rv[4]) - 1.8 + radius * 0.75)
 			var d2 := vx * vx + vz * vz
 			if d2 < min_r * min_r:
 				var dist := sqrt(d2)

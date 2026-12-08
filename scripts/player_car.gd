@@ -1,10 +1,11 @@
 extends Node3D
 class_name PlayerCar
 
-# ==================== NATIVE GODOT 4.3 SUDANESE VEHICLE CONTROLLER (PHASE 2) ====================
-# 4 Iconic Sudanese Vehicles: Toyota Hilux, Amjad Minibus, Hiace Minibus, Raksha + Auto .glb drop-in!
-# Phase 2 Additions: Rear-tire drift & nitro smoke (CPUParticles3D), glowing brake lights,
-# tire drift screech SFX, car door SFX, and seamless Active/Parked mode for On-Foot exploration!
+# ==================== NATIVE GODOT 4.3 SUDANESE VEHICLE CONTROLLER (PHASE 7) ====================
+# - Real 3D .glb vehicles (Zombie Pickup, Khartoum Taxi, Nagoya Bus, Tuned TukTuk)
+# - Custom 3D Cockpit Interiors for every vehicle (Gauges, Rosary, Stereo, Taxi Meter, CB Radio, Bus Switches)
+# - Live 2-Bone Analytical IK Driver (player.glb / Soldier) gripping steering wheel & handlebar
+# - Real Hand-to-Horn Press Animation + Vehicle-Specific Horn Audio + Free-Look Cabin Camera
 
 signal fuel_station_visited(station_name: String)
 signal horn_honked()
@@ -17,10 +18,10 @@ var is_player_driving: bool = true
 
 var vehicle_index: int = 0
 var vehicle_specs := [
-	{"id": "hilux",  "name": "بوكس تويوتا هايلكس", "max_spd": 39.0, "accel": 22.0, "turn": 2.35, "half_w": 1.05, "half_l": 2.45, "glb": "res://models/hilux.glb"},
-	{"id": "amjad",  "name": "أمجاد الخرطوم",       "max_spd": 33.0, "accel": 19.0, "turn": 2.55, "half_w": 0.92, "half_l": 2.15, "glb": "res://models/amjad.glb"},
-	{"id": "hiace",  "name": "حافلة هايس الخرطوم",  "max_spd": 32.0, "accel": 17.0, "turn": 2.05, "half_w": 1.08, "half_l": 2.55, "glb": "res://models/hiace.glb"},
-	{"id": "raksha", "name": "ركشة سودانية سريعة",  "max_spd": 29.0, "accel": 24.0, "turn": 3.15, "half_w": 0.78, "half_l": 1.35, "glb": "res://models/raksha.glb"}
+	{"id": "hilux",  "name": "بوكس النجاة (هايلكس)",         "max_spd": 42.0, "accel": 25.0, "turn": 3.05, "half_w": 1.08, "half_l": 2.45, "glb": "res://models/hilux.glb"},
+	{"id": "amjad",  "name": "تاكسي الخرطوم",                "max_spd": 38.0, "accel": 23.0, "turn": 3.20, "half_w": 0.96, "half_l": 2.40, "glb": "res://models/amjad.glb"},
+	{"id": "hiace",  "name": "باص الخرطوم (ناغويا)",         "max_spd": 34.0, "accel": 19.5, "turn": 2.65, "half_w": 1.12, "half_l": 3.30, "glb": "res://models/hiace.glb"},
+	{"id": "raksha", "name": "ركشة سودانية معدّلة (TukTuk)", "max_spd": 32.0, "accel": 28.0, "turn": 3.75, "half_w": 0.76, "half_l": 1.35, "glb": "res://models/raksha.glb"}
 ]
 
 var speed: float = 0.0
@@ -28,18 +29,27 @@ var steer_angle: float = 0.0
 var heading: float = 0.0
 var nitro: float = 100.0
 var fuel: float = 100.0
+var current_gear: int = 1
+var rpm_norm: float = 0.15
 var upg_turbo: bool = false
 var upg_nitro2x: bool = false
 var upg_gold: bool = false
 var cam_mode: int = CamMode.CHASE
 var _drone_angle: float = 0.0
 var _fuel_cooldown: float = 0.0
+var _prev_gear: int = 1
+var _was_nitro: bool = false
+var _was_honking: bool = false
+var _horn_pulse_timer: float = 0.0
 
 var touch_throttle: float = 0.0
 var touch_brake: float = 0.0
 var touch_steer: float = 0.0
 var touch_drift: bool = false
 var touch_nitro: bool = false
+var touch_horn: bool = false
+var cabin_look_yaw: float = 0.0
+var cabin_look_pitch: float = 0.0
 
 var _chassis_pivot: Node3D
 var _front_wheels: Array[Node3D] = []
@@ -49,17 +59,28 @@ var _headlights: SpotLight3D
 var _smoke_l: CPUParticles3D
 var _smoke_r: CPUParticles3D
 var _engine_sfx: AudioStreamPlayer
+var _rev_sfx: AudioStreamPlayer
+var _turbo_sfx: AudioStreamPlayer
 var _horn_sfx: AudioStreamPlayer
 var _drift_sfx: AudioStreamPlayer
 var _door_sfx: AudioStreamPlayer
 var _cam_pos_smooth: Vector3 = Vector3.ZERO
 var _cam_look_smooth: Vector3 = Vector3.ZERO
 
+# Phase 7: 3D Interior + Driver IK
+var _interior_rig: Dictionary = {}
+var _active_cfg: Dictionary = {}
+var _driver_ik: DriverIKController
+var _driver_node: Node3D
+
 func setup(w: KhartoumWorld, cam: Camera3D) -> void:
 	world = w
 	camera = cam
 	_chassis_pivot = Node3D.new()
 	add_child(_chassis_pivot)
+
+	_driver_ik = DriverIKController.new()
+	add_child(_driver_ik)
 
 	_headlights = SpotLight3D.new()
 	_headlights.light_color = Color(1.0, 0.96, 0.84)
@@ -69,18 +90,17 @@ func setup(w: KhartoumWorld, cam: Camera3D) -> void:
 	_headlights.position = Vector3(0.0, 1.05, -2.2)
 	add_child(_headlights)
 
-	# Rear Tire Drift & Nitro Dust Smoke (CPUParticles3D -> 100% GL Compatibility Safe!)
 	_smoke_l = _create_smoke_emitter(Vector3(-0.92, 0.25, 1.55))
 	_smoke_r = _create_smoke_emitter(Vector3(0.92, 0.25, 1.55))
 	add_child(_smoke_l)
 	add_child(_smoke_r)
 
-	# Native Audio Suite
-	_engine_sfx = _mk_sfx("res://audio/engine_loop.wav", -14.0, true)
-	if _engine_sfx: _engine_sfx.play()
-	_horn_sfx = _mk_sfx("res://audio/horn.wav", -6.0, false)
-	_drift_sfx = _mk_sfx("res://audio/drift.wav", -12.0, true)
-	_door_sfx = _mk_sfx("res://audio/door.wav", -5.0, false)
+	_engine_sfx = _mk_sfx("res://audio/engine_loop.wav", -10.0, true)
+	_rev_sfx = _mk_sfx("res://audio/engine_rev.wav", -30.0, true)
+	_turbo_sfx = _mk_sfx("res://audio/turbo_whoosh.wav", -6.0, false)
+	_horn_sfx = _mk_sfx("res://audio/horn.wav", -8.0, false)
+	_drift_sfx = _mk_sfx("res://audio/drift.wav", -8.0, true)
+	_door_sfx = _mk_sfx("res://audio/door.wav", -4.0, false)
 
 	_rebuild_vehicle_mesh()
 	teleport_to(world.safe_house_pos + Vector3(-4.0, 0.0, 1.0), PI * 0.5)
@@ -91,7 +111,7 @@ func _mk_sfx(path: String, vol_db: float, looping: bool) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
 	var s: Resource = load(path)
 	if looping and s is AudioStreamWAV:
-		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		(s as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
 	p.stream = s
 	p.volume_db = vol_db
 	add_child(p)
@@ -120,27 +140,57 @@ func _create_smoke_emitter(pos: Vector3) -> CPUParticles3D:
 	return p
 
 func set_driving_active(driving: bool) -> void:
+	var changed := (driving != is_player_driving)
 	is_player_driving = driving
-	if _door_sfx: _door_sfx.play()
+	if _driver_node != null and is_instance_valid(_driver_node):
+		_driver_node.visible = driving
+	if changed and _door_sfx:
+		_door_sfx.play()
 	if not driving:
-		touch_throttle = 0.0; touch_brake = 0.0; touch_steer = 0.0; touch_drift = false; touch_nitro = false
+		touch_throttle = 0.0; touch_brake = 0.0; touch_steer = 0.0; touch_drift = false; touch_nitro = false; touch_horn = false
+		_horn_pulse_timer = 0.0
+		if _driver_ik: _driver_ik.stop_horn_audio()
 		if _smoke_l: _smoke_l.emitting = false
 		if _smoke_r: _smoke_r.emitting = false
 		if _drift_sfx and _drift_sfx.playing: _drift_sfx.stop()
-		if _engine_sfx: _engine_sfx.volume_db = -26.0
+		if _engine_sfx and _engine_sfx.playing: _engine_sfx.stop()
+		if _rev_sfx and _rev_sfx.playing: _rev_sfx.stop()
+		if camera: camera.near = 0.35
 	else:
-		if _engine_sfx: _engine_sfx.volume_db = -14.0
+		if _engine_sfx and not _engine_sfx.playing:
+			_engine_sfx.volume_db = -10.0
+			_engine_sfx.play()
+		if _rev_sfx and not _rev_sfx.playing:
+			_rev_sfx.volume_db = -28.0
+			_rev_sfx.play()
 		var fwd := Vector3(-sin(heading), 0.0, -cos(heading))
 		_cam_pos_smooth = position - fwd * 9.0 + Vector3(0.0, 3.8, 0.0)
 		_cam_look_smooth = position + fwd * 8.0 + Vector3(0.0, 1.4, 0.0)
 
+func add_cabin_look_delta(dx: float, dy: float) -> void:
+	if cam_mode != CamMode.HOOD:
+		return
+	cabin_look_yaw = clampf(cabin_look_yaw - dx * 0.0045, -1.05, 1.05)
+	cabin_look_pitch = clampf(cabin_look_pitch - dy * 0.0038, -0.40, 0.35)
+
 func get_exit_position() -> Vector3:
 	var left_dir := Vector3(-cos(heading), 0.0, sin(heading))
-	var p := position + left_dir * 2.4
-	if world:
-		var res := world.resolve_horizontal(p.x, p.z, 0.6)
-		p.x = float(res["x"]); p.z = float(res["z"])
-	return p
+	var right_dir := -left_dir
+	var back_dir := Vector3(sin(heading), 0.0, cos(heading))
+	var candidates := [
+		position + left_dir * 2.5,
+		position + right_dir * 2.5,
+		position + back_dir * 3.4,
+		position - back_dir * 3.4
+	]
+	if not world:
+		return candidates[0]
+	for cand in candidates:
+		var res := world.resolve_horizontal(cand.x, cand.z, 0.55)
+		if not bool(res["hit"]):
+			return Vector3(float(res["x"]), 0.0, float(res["z"]))
+	var fallback := world.resolve_horizontal(candidates[0].x, candidates[0].z, 0.55)
+	return Vector3(float(fallback["x"]), 0.0, float(fallback["z"]))
 
 func get_vehicle_name() -> String:
 	return str(vehicle_specs[vehicle_index]["name"])
@@ -148,20 +198,31 @@ func get_vehicle_name() -> String:
 func get_speed_kmh() -> int:
 	return int(round(absf(speed) * 3.6))
 
+func get_gear_label() -> String:
+	if speed < -0.5: return "R"
+	if absf(speed) < 0.4: return "N"
+	return str(current_gear)
+
 func cycle_vehicle() -> String:
 	vehicle_index = (vehicle_index + 1) % vehicle_specs.size()
+	cabin_look_yaw = 0.0
+	cabin_look_pitch = 0.0
 	_rebuild_vehicle_mesh()
 	return get_vehicle_name()
 
 func cycle_camera() -> String:
 	cam_mode = (cam_mode + 1) % 3
+	cabin_look_yaw = 0.0
+	cabin_look_pitch = 0.0
 	if cam_mode == CamMode.CHASE: return "كاميرا: خلف السيارة"
-	if cam_mode == CamMode.HOOD: return "كاميرا: منظور داخلي (كابينة)"
+	if cam_mode == CamMode.HOOD: return "كاميرا: منظور داخلي (كابينة 3D)"
 	return "كاميرا: درون سينمائي"
 
 func set_night_lights(is_night: bool) -> void:
 	if _headlights:
 		_headlights.light_energy = 6.0 if is_night else 0.0
+	if _interior_rig.has("cabin_light") and _interior_rig["cabin_light"] != null:
+		(_interior_rig["cabin_light"] as OmniLight3D).light_energy = 0.85 if is_night else 0.35
 
 func apply_upgrades(turbo: bool, nitro2x: bool, gold_paint: bool) -> void:
 	var rebuild := (gold_paint != upg_gold)
@@ -172,140 +233,100 @@ func apply_upgrades(turbo: bool, nitro2x: bool, gold_paint: bool) -> void:
 		_rebuild_vehicle_mesh()
 
 func play_horn() -> void:
+	# Triggered by single-tap or keyboard; pulses the hand-to-horn IK animation smoothly!
+	_horn_pulse_timer = maxf(_horn_pulse_timer, 0.38)
 	horn_honked.emit()
-	if _horn_sfx and _horn_sfx.stream:
-		_horn_sfx.pitch_scale = randf_range(0.95, 1.05)
-		_horn_sfx.play()
 
 func teleport_to(pos: Vector3, yaw: float) -> void:
-	position = Vector3(pos.x, 0.14, pos.z)
+	position = Vector3(pos.x, 0.06, pos.z)
 	heading = yaw
 	rotation.y = heading
-	speed = 0.0; steer_angle = 0.0
+	speed = 0.0; steer_angle = 0.0; current_gear = 1; _prev_gear = 1
 	var fwd := Vector3(-sin(heading), 0.0, -cos(heading))
 	_cam_pos_smooth = position - fwd * 9.5 + Vector3(0.0, 4.2, 0.0)
 	_cam_look_smooth = position + fwd * 6.0 + Vector3(0.0, 1.4, 0.0)
 	if world:
 		world.update_streaming(position, true)
 
-func _mk_cmat(col: Color, rough := 0.38, met := 0.22, unshaded := false) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = col; m.roughness = rough; m.metallic = met
-	if unshaded: m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	return m
-
-func _add_part(parent: Node3D, pos: Vector3, sz: Vector3, mat: Material) -> MeshInstance3D:
-	var bm := BoxMesh.new(); bm.size = sz
-	var mi := MeshInstance3D.new(); mi.mesh = bm; mi.material_override = mat; mi.position = pos
-	parent.add_child(mi)
-	return mi
-
-func _add_wheel(parent: Node3D, pos: Vector3, rad := 0.38, is_front := false) -> void:
-	var pivot := Node3D.new(); pivot.position = pos; parent.add_child(pivot)
-	var spin := Node3D.new(); pivot.add_child(spin)
-	var cm := CylinderMesh.new(); cm.top_radius = rad; cm.bottom_radius = rad; cm.height = 0.28; cm.radial_segments = 12
-	var tire := MeshInstance3D.new(); tire.mesh = cm; tire.rotation.z = PI * 0.5
-	tire.material_override = _mk_cmat(Color(0.08, 0.09, 0.11), 0.88, 0.0)
-	var rim_m := CylinderMesh.new(); rim_m.top_radius = rad * 0.58; rim_m.bottom_radius = rad * 0.58; rim_m.height = 0.30; rim_m.radial_segments = 8
-	var rim := MeshInstance3D.new(); rim.mesh = rim_m; rim.rotation.z = PI * 0.5
-	rim.material_override = _mk_cmat(Color(0.82, 0.85, 0.90), 0.26, 0.72)
-	spin.add_child(tire); spin.add_child(rim)
-	_all_wheels.append(spin)
-	if is_front: _front_wheels.append(pivot)
-
 func _rebuild_vehicle_mesh() -> void:
 	for c in _chassis_pivot.get_children():
 		c.queue_free()
 	_front_wheels.clear(); _all_wheels.clear()
+	_tail_mat = null
+	_interior_rig.clear()
+	_driver_node = null
 
 	var spec: Dictionary = vehicle_specs[vehicle_index]
-	var glb_path := str(spec["glb"])
+	var vid := str(spec["id"])
+	_active_cfg = VehicleInteriorBuilder.CONFIGS[vid]
+
+	var existing_steering: Node3D = null
+	var glb_path := str(_active_cfg["glb"])
+
 	if ResourceLoader.exists(glb_path):
 		var packed := load(glb_path) as PackedScene
-		if packed:
-			_chassis_pivot.add_child(packed.instantiate())
-			return
+		if packed != null:
+			var model_pivot := Node3D.new()
+			model_pivot.name = "ModelPivot_" + vid
+			model_pivot.scale = Vector3.ONE * float(_active_cfg["scale"])
+			model_pivot.rotation.y = float(_active_cfg["model_rot_y"])
+			var inst := packed.instantiate() as Node3D
+			inst.position = _active_cfg["model_offset"]
+			model_pivot.add_child(inst)
+			_chassis_pivot.add_child(model_pivot)
 
-	var id := str(spec["id"])
-	var white := _mk_cmat(Color(0.96, 0.78, 0.22), 0.22, 0.72) if upg_gold else _mk_cmat(Color(0.95, 0.96, 0.98), 0.28, 0.18)
-	var stripe_r := _mk_cmat(Color(0.68, 0.14, 0.14), 0.36, 0.12)
-	var stripe_g := _mk_cmat(Color(0.08, 0.48, 0.24), 0.36, 0.12)
-	var stripe_b := _mk_cmat(Color(0.10, 0.36, 0.74), 0.36, 0.12)
-	var yellow := _mk_cmat(Color(0.96, 0.78, 0.12), 0.32, 0.12)
-	var dark := _mk_cmat(Color(0.12, 0.14, 0.18), 0.75, 0.1)
-	var chrome := _mk_cmat(Color(0.84, 0.87, 0.92), 0.20, 0.78)
-	var glass := _mk_cmat(Color(0.14, 0.22, 0.32), 0.10, 0.40)
-	var hl_m := _mk_cmat(Color(1.0, 0.97, 0.78), 0.2, 0.0, true)
-	hl_m.emission_enabled = true; hl_m.emission = Color(1.0, 0.94, 0.72); hl_m.emission_energy_multiplier = 1.8
-	_tail_mat = _mk_cmat(Color(0.92, 0.14, 0.12), 0.2, 0.0, true)
-	_tail_mat.emission_enabled = true; _tail_mat.emission = Color(0.95, 0.12, 0.10); _tail_mat.emission_energy_multiplier = 0.8
+			# Bind native steering wheel node if present (e.g., steering_5 in Taxi 1)
+			var steer_node_name := str(_active_cfg["existing_steering_node"])
+			if steer_node_name != "":
+				existing_steering = inst.find_child(steer_node_name, true, false) as Node3D
 
-	if id == "hilux":
-		_add_part(_chassis_pivot, Vector3(0.0, 0.78, 0.0), Vector3(1.90, 0.76, 4.80), white)
-		_add_part(_chassis_pivot, Vector3(0.0, 0.80, 0.0), Vector3(1.93, 0.16, 4.72), stripe_r)
-		_add_part(_chassis_pivot, Vector3(0.0, 1.48, -0.35), Vector3(1.76, 0.74, 2.05), white)
-		_add_part(_chassis_pivot, Vector3(0.0, 1.50, -0.35), Vector3(1.80, 0.52, 1.72), glass)
-		_add_part(_chassis_pivot, Vector3(0.0, 1.22, 1.38), Vector3(1.66, 0.14, 1.85), dark)
-		_add_part(_chassis_pivot, Vector3(0.0, 0.68, -2.42), Vector3(1.72, 0.32, 0.12), chrome)
-		_add_part(_chassis_pivot, Vector3(0.0, 0.62, 2.42), Vector3(1.86, 0.26, 0.12), chrome)
-		_add_part(_chassis_pivot, Vector3(-0.66, 0.86, -2.43), Vector3(0.42, 0.22, 0.08), hl_m)
-		_add_part(_chassis_pivot, Vector3(0.66, 0.86, -2.43), Vector3(0.42, 0.22, 0.08), hl_m)
-		_add_part(_chassis_pivot, Vector3(-0.70, 0.88, 2.43), Vector3(0.36, 0.22, 0.08), _tail_mat)
-		_add_part(_chassis_pivot, Vector3(0.70, 0.88, 2.43), Vector3(0.36, 0.22, 0.08), _tail_mat)
-		_add_wheel(_chassis_pivot, Vector3(-0.96, 0.38, -1.52), 0.38, true)
-		_add_wheel(_chassis_pivot, Vector3(0.96, 0.38, -1.52), 0.38, true)
-		_add_wheel(_chassis_pivot, Vector3(-0.96, 0.38, 1.48), 0.38, false)
-		_add_wheel(_chassis_pivot, Vector3(0.96, 0.38, 1.48), 0.38, false)
-	elif id == "amjad":
-		# Iconic Sudanese Amjad Minivan (أمجاد بيضاء بشريط أزرق وشنطة سقف!)
-		_add_part(_chassis_pivot, Vector3(0.0, 1.05, 0.0), Vector3(1.68, 1.48, 3.85), white)
-		_add_part(_chassis_pivot, Vector3(0.0, 0.92, 0.0), Vector3(1.72, 0.22, 3.88), stripe_b)
-		_add_part(_chassis_pivot, Vector3(0.0, 1.38, -0.08), Vector3(1.71, 0.56, 3.30), glass)
-		_add_part(_chassis_pivot, Vector3(0.0, 1.84, 0.22), Vector3(1.36, 0.12, 2.25), chrome)
-		_add_part(_chassis_pivot, Vector3(-0.56, 0.72, -1.94), Vector3(0.38, 0.20, 0.08), hl_m)
-		_add_part(_chassis_pivot, Vector3(0.56, 0.72, -1.94), Vector3(0.38, 0.20, 0.08), hl_m)
-		_add_part(_chassis_pivot, Vector3(-0.62, 0.76, 1.94), Vector3(0.34, 0.22, 0.08), _tail_mat)
-		_add_part(_chassis_pivot, Vector3(0.62, 0.76, 1.94), Vector3(0.34, 0.22, 0.08), _tail_mat)
-		_add_wheel(_chassis_pivot, Vector3(-0.84, 0.34, -1.25), 0.34, true)
-		_add_wheel(_chassis_pivot, Vector3(0.84, 0.34, -1.25), 0.34, true)
-		_add_wheel(_chassis_pivot, Vector3(-0.84, 0.34, 1.25), 0.34, false)
-		_add_wheel(_chassis_pivot, Vector3(0.84, 0.34, 1.25), 0.34, false)
-	elif id == "hiace":
-		_add_part(_chassis_pivot, Vector3(0.0, 1.22, 0.0), Vector3(1.94, 1.72, 4.95), white)
-		_add_part(_chassis_pivot, Vector3(0.0, 1.06, 0.0), Vector3(1.98, 0.28, 4.98), stripe_g)
-		_add_part(_chassis_pivot, Vector3(0.0, 1.62, -0.10), Vector3(1.97, 0.62, 4.35), glass)
-		_add_part(_chassis_pivot, Vector3(0.0, 2.15, 0.35), Vector3(1.55, 0.14, 3.20), dark)
-		_add_part(_chassis_pivot, Vector3(-0.66, 0.84, -2.49), Vector3(0.44, 0.24, 0.08), hl_m)
-		_add_part(_chassis_pivot, Vector3(0.66, 0.84, -2.49), Vector3(0.44, 0.24, 0.08), hl_m)
-		_add_part(_chassis_pivot, Vector3(0.0, 0.88, 2.49), Vector3(1.78, 0.24, 0.08), _tail_mat)
-		_add_wheel(_chassis_pivot, Vector3(-0.98, 0.38, -1.55), 0.38, true)
-		_add_wheel(_chassis_pivot, Vector3(0.98, 0.38, -1.55), 0.38, true)
-		_add_wheel(_chassis_pivot, Vector3(-0.98, 0.38, 1.55), 0.38, false)
-		_add_wheel(_chassis_pivot, Vector3(0.98, 0.38, 1.55), 0.38, false)
+			# Bind separated wheels if present (Taxi 1)
+			var w_names: Array = _active_cfg["wheel_nodes"]
+			for wn in w_names:
+				var wobj := inst.find_child(str(wn), true, false) as Node3D
+				if wobj != null:
+					_all_wheels.append(wobj)
+					if str(wn).begins_with("wf"):
+						_front_wheels.append(wobj)
 	else:
-		_add_part(_chassis_pivot, Vector3(0.0, 0.68, 0.0), Vector3(1.38, 0.80, 2.40), yellow)
-		_add_part(_chassis_pivot, Vector3(0.0, 1.44, 0.16), Vector3(1.36, 0.82, 1.98), dark)
-		_add_part(_chassis_pivot, Vector3(0.0, 1.32, -0.92), Vector3(1.24, 0.56, 0.14), glass)
-		_add_part(_chassis_pivot, Vector3(0.0, 0.70, -1.21), Vector3(0.46, 0.22, 0.08), hl_m)
-		_add_part(_chassis_pivot, Vector3(0.0, 0.70, 1.21), Vector3(1.10, 0.18, 0.08), _tail_mat)
-		_add_wheel(_chassis_pivot, Vector3(0.0, 0.28, -0.98), 0.28, true)
-		_add_wheel(_chassis_pivot, Vector3(-0.68, 0.28, 0.84), 0.28, false)
-		_add_wheel(_chassis_pivot, Vector3(0.68, 0.28, 0.84), 0.28, false)
+		# High-detail Tuned TukTuk exterior (with burnt-out sports exhaust!) used when raksha.glb isn't exported yet
+		var tt := VehicleInteriorBuilder.build_tuned_tuktuk_exterior(_chassis_pivot, upg_gold)
+		_front_wheels.assign(tt["front_wheels"])
+		_all_wheels.assign(tt["all_wheels"])
+		_tail_mat = tt["tail_mat"] as StandardMaterial3D
+
+	# Attach custom 3D interior cockpit (gauges, rosary, steering/handlebar, horn pad, vehicle gadgets)
+	_interior_rig = VehicleInteriorBuilder.build_interior(_active_cfg, existing_steering)
+	_chassis_pivot.add_child(_interior_rig["root"])
+
+	# Seat real Soldier 3D character inside the cockpit for IK steering & horn hand animation!
+	if ResourceLoader.exists("res://models/player.glb"):
+		var p_packed := load("res://models/player.glb") as PackedScene
+		if p_packed != null:
+			_driver_node = p_packed.instantiate() as Node3D
+			_driver_node.name = "CockpitDriverSoldier"
+			_driver_node.scale = Vector3.ONE * 0.0092
+			_driver_node.position = _active_cfg["seat_pos"]
+			_driver_node.rotation.y = PI
+			_driver_node.visible = is_player_driving
+			_chassis_pivot.add_child(_driver_node)
+			if _driver_ik != null:
+				_driver_ik.setup(_driver_node)
+				_driver_ik.set_first_person(cam_mode == CamMode.HOOD)
 
 func _physics_process(delta: float) -> void:
 	var dt := minf(delta, 0.05)
 	if _fuel_cooldown > 0.0:
 		_fuel_cooldown -= dt
+	if _horn_pulse_timer > 0.0:
+		_horn_pulse_timer = maxf(0.0, _horn_pulse_timer - dt)
 
 	if not is_player_driving:
-		# Smoothly decelerate parked car to a complete halt
 		if absf(speed) > 0.05:
-			speed = move_toward(speed, 0.0, 16.0 * dt)
+			speed = move_toward(speed, 0.0, 18.0 * dt)
 			var fwd_p := Vector3(-sin(heading), 0.0, -cos(heading))
 			position.x += fwd_p.x * speed * dt
 			position.z += fwd_p.z * speed * dt
-		if _engine_sfx and _engine_sfx.playing:
-			_engine_sfx.pitch_scale = lerpf(_engine_sfx.pitch_scale, 0.72, dt * 4.0)
 		return
 
 	var thr := touch_throttle
@@ -313,6 +334,7 @@ func _physics_process(delta: float) -> void:
 	var str_in := touch_steer
 	var drift := touch_drift
 	var use_nitro := touch_nitro
+	var is_honking := touch_horn or (_horn_pulse_timer > 0.0) or Input.is_key_pressed(KEY_H)
 
 	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): thr = 1.0
 	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): brk = 1.0
@@ -320,7 +342,6 @@ func _physics_process(delta: float) -> void:
 	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): str_in = -1.0
 	if Input.is_key_pressed(KEY_SPACE): drift = true
 	if Input.is_key_pressed(KEY_SHIFT): use_nitro = true
-	if Input.is_key_pressed(KEY_H): play_horn()
 
 	var gp_x := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
 	if absf(gp_x) > 0.14: str_in = clampf(-gp_x, -1.0, 1.0)
@@ -329,14 +350,23 @@ func _physics_process(delta: float) -> void:
 	var gp_l2 := Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT)
 	if gp_l2 > 0.12: brk = maxf(brk, gp_l2)
 
+	if is_honking and not _was_honking:
+		horn_honked.emit()
+	_was_honking = is_honking
+
 	var spec: Dictionary = vehicle_specs[vehicle_index]
 	var max_spd := float(spec["max_spd"]) * (1.24 if upg_turbo else 1.0)
 	var accel := float(spec["accel"]) * (1.28 if upg_turbo else 1.0)
 	var turn_rate := float(spec["turn"])
 
-	var nitro_active := use_nitro and nitro > 4.0 and thr > 0.2
+	var nitro_active := use_nitro and nitro > 4.0 and thr > 0.15
+	if nitro_active and not _was_nitro and _turbo_sfx:
+		_turbo_sfx.pitch_scale = 1.12
+		_turbo_sfx.play()
+	_was_nitro = nitro_active
+
 	if nitro_active:
-		max_spd *= 1.38; accel *= 1.65
+		max_spd *= 1.38; accel *= 1.75
 		nitro = maxf(0.0, nitro - (15.0 if upg_nitro2x else 28.0) * dt)
 	else:
 		nitro = minf(100.0, nitro + (16.0 if upg_nitro2x else 10.0) * dt)
@@ -344,21 +374,22 @@ func _physics_process(delta: float) -> void:
 	if thr > 0.05:
 		speed += accel * thr * dt
 	elif brk > 0.05:
-		if speed > 0.8: speed = maxf(0.0, speed - accel * 2.1 * brk * dt)
-		else: speed -= accel * 0.72 * brk * dt
+		if speed > 0.8: speed = maxf(0.0, speed - accel * 2.4 * brk * dt)
+		else: speed -= accel * 0.85 * brk * dt
 	else:
-		speed = move_toward(speed, 0.0, 8.5 * dt)
+		speed = move_toward(speed, 0.0, 9.5 * dt)
 
-	var is_drifting := drift and absf(speed) > 6.5 and absf(steer_angle) > 0.25
+	var is_drifting := drift and absf(speed) > 6.0 and absf(steer_angle) > 0.20
 	if drift and absf(speed) > 4.0:
-		speed = move_toward(speed, 0.0, 6.2 * dt)
-		turn_rate *= 1.35
+		speed = move_toward(speed, 0.0, 5.8 * dt)
+		turn_rate *= 1.38
 
-	speed = clampf(speed, -12.0, max_spd)
-	steer_angle = lerpf(steer_angle, str_in, minf(1.0, dt * 10.0))
+	speed = clampf(speed, -14.0, max_spd)
+	var steer_lerp := 20.0 if absf(str_in) > 0.05 else 15.0
+	steer_angle = lerpf(steer_angle, str_in, minf(1.0, dt * steer_lerp))
 
-	if absf(speed) > 0.25:
-		var spd_factor := clampf(absf(speed) / 7.5, 0.25, 1.0)
+	if absf(speed) > 0.18:
+		var spd_factor := clampf(absf(speed) / 4.5, 0.48, 1.0)
 		var dir_sign := 1.0 if speed >= 0.0 else -1.0
 		heading += steer_angle * turn_rate * spd_factor * dir_sign * dt
 
@@ -376,10 +407,32 @@ func _physics_process(delta: float) -> void:
 				_fuel_cooldown = 12.0; fuel = 100.0; nitro = 100.0
 				fuel_station_visited.emit(st)
 
-	position.x = nx; position.z = nz; position.y = 0.14
+	position.x = nx; position.z = nz; position.y = 0.06
 	rotation.y = heading
 
-	# Drift & Nitro Smoke Particles + Tire Screech SFX + Bright Brake Lights!
+	var spd_ratio := clampf(absf(speed) / maxf(1.0, max_spd), 0.0, 1.0)
+	current_gear = clampi(int(floor(spd_ratio * 4.8)) + 1, 1, 5)
+	if current_gear > _prev_gear and thr > 0.2 and _turbo_sfx and upg_turbo:
+		_turbo_sfx.pitch_scale = randf_range(0.92, 1.08)
+		_turbo_sfx.play()
+	_prev_gear = current_gear
+
+	var gear_span := 1.0 / 5.0
+	var gear_prog := clampf((spd_ratio - float(current_gear - 1) * gear_span) / gear_span, 0.0, 1.0)
+	var target_rpm := clampf(0.16 + gear_prog * 0.72 + thr * 0.22 + (0.18 if nitro_active else 0.0), 0.14, 1.05)
+	rpm_norm = lerpf(rpm_norm, target_rpm, minf(1.0, dt * 11.0))
+
+	if _engine_sfx and _engine_sfx.playing:
+		var base_pitch := 0.85 if vehicle_index != 3 else 1.25
+		_engine_sfx.pitch_scale = lerpf(_engine_sfx.pitch_scale, base_pitch + rpm_norm * 0.95, minf(1.0, dt * 10.0))
+		var target_eng_db := -5.0 if thr > 0.1 else -11.5
+		_engine_sfx.volume_db = lerpf(_engine_sfx.volume_db, target_eng_db, minf(1.0, dt * 9.0))
+	if _rev_sfx and _rev_sfx.playing:
+		var rev_pitch := (0.78 if vehicle_index != 3 else 1.15) + rpm_norm * 1.12 + (0.20 if nitro_active else 0.0)
+		_rev_sfx.pitch_scale = lerpf(_rev_sfx.pitch_scale, rev_pitch, minf(1.0, dt * 12.0))
+		var target_rev_db := (-2.0 if nitro_active else -4.5) if thr > 0.1 else -28.0
+		_rev_sfx.volume_db = lerpf(_rev_sfx.volume_db, target_rev_db, minf(1.0, dt * 11.0))
+
 	var emit_smoke := is_drifting or nitro_active
 	if _smoke_l: _smoke_l.emitting = emit_smoke
 	if _smoke_r: _smoke_r.emitting = emit_smoke
@@ -389,42 +442,63 @@ func _physics_process(delta: float) -> void:
 	if _tail_mat:
 		_tail_mat.emission_energy_multiplier = 2.8 if (brk > 0.1 or drift) else 0.75
 
-	var want_roll := -steer_angle * clampf(absf(speed) / 22.0, 0.0, 1.0) * (0.12 if drift else 0.065)
-	var want_pitch := (0.045 if (thr > 0.1 and speed > 0.0) else (-0.06 if (brk > 0.1 and speed > 1.0) else 0.0))
-	_chassis_pivot.rotation.z = lerpf(_chassis_pivot.rotation.z, want_roll, minf(1.0, dt * 8.0))
-	_chassis_pivot.rotation.x = lerpf(_chassis_pivot.rotation.x, want_pitch, minf(1.0, dt * 8.0))
-	for fw in _front_wheels: fw.rotation.y = steer_angle * 0.48
-	for wh in _all_wheels: wh.rotate_x(-speed * dt * 2.5)
+	var want_roll := -steer_angle * clampf(absf(speed) / 20.0, 0.0, 1.0) * (0.12 if drift else 0.068)
+	var want_pitch := (0.048 if (thr > 0.1 and speed > 0.0) else (-0.062 if (brk > 0.1 and speed > 1.0) else 0.0))
+	_chassis_pivot.rotation.z = lerpf(_chassis_pivot.rotation.z, want_roll, minf(1.0, dt * 9.0))
+	_chassis_pivot.rotation.x = lerpf(_chassis_pivot.rotation.x, want_pitch, minf(1.0, dt * 9.0))
 
-	if _engine_sfx and _engine_sfx.playing:
-		_engine_sfx.pitch_scale = lerpf(_engine_sfx.pitch_scale, 0.78 + absf(speed) * 0.042 + (0.22 if nitro_active else 0.0), dt * 6.0)
+	for fw in _front_wheels:
+		if is_instance_valid(fw): fw.rotation.y = steer_angle * 0.48
+	for wh in _all_wheels:
+		if is_instance_valid(wh): wh.rotate_x(-speed * dt * 2.5)
+
+	# Update 3D Cockpit Interior + Soldier 2-Bone IK Hands + Horn Animation
+	if _driver_ik != null and not _interior_rig.is_empty():
+		_driver_ik.set_first_person(cam_mode == CamMode.HOOD)
+		_driver_ik.update_driver(dt, _interior_rig, _active_cfg, steer_angle, absf(speed) * 3.6, rpm_norm, thr, is_honking)
+
+	# Smoothly recenter cabin look-around when driving forward
+	if absf(speed) > 2.0:
+		cabin_look_yaw = lerpf(cabin_look_yaw, 0.0, minf(1.0, dt * 1.4))
+		cabin_look_pitch = lerpf(cabin_look_pitch, 0.0, minf(1.0, dt * 1.4))
 
 	_update_camera(dt, fwd, nitro_active)
 
 func _update_camera(dt: float, fwd: Vector3, nitro_active: bool) -> void:
-	if not camera: return
+	if not camera:
+		return
+
+	if cam_mode == CamMode.HOOD:
+		# True 3D First-Person Cockpit Camera (sees 3D dashboard, steering wheel/handlebar, Soldier hands & road!)
+		camera.near = 0.03
+		var cam_local: Vector3 = _active_cfg.get("cam_pos", Vector3(-0.35, 1.30, 0.15))
+		var eye_world := _chassis_pivot.to_global(cam_local)
+		camera.global_position = eye_world
+
+		var base_basis := _chassis_pivot.global_transform.basis
+		var look_basis := base_basis * Basis(Vector3.UP, cabin_look_yaw) * Basis(Vector3.RIGHT, cabin_look_pitch) * Basis(Vector3.BACK, steer_angle * 0.035)
+		camera.global_transform.basis = look_basis.orthonormalized()
+		camera.fov = lerpf(camera.fov, 82.0 if nitro_active else 76.0, minf(1.0, dt * 7.0))
+		return
+
+	camera.near = 0.35
 	var want_pos: Vector3
 	var want_look: Vector3
 	var want_fov := 70.0
 
 	if cam_mode == CamMode.CHASE:
-		var dist := 9.2 + clampf(absf(speed) * 0.08, 0.0, 2.8)
-		want_pos = position - fwd * dist + Vector3(0.0, 3.85, 0.0)
+		var dist := (11.5 if vehicle_index == 2 else 9.2) + clampf(absf(speed) * 0.08, 0.0, 2.8)
+		want_pos = position - fwd * dist + Vector3(0.0, 4.1 if vehicle_index == 2 else 3.85, 0.0)
 		want_look = position + fwd * 8.5 + Vector3(0.0, 1.45, 0.0)
-		want_fov = 78.0 if nitro_active else (68.0 + clampf(absf(speed) * 0.22, 0.0, 8.0))
-	elif cam_mode == CamMode.HOOD:
-		want_pos = position + fwd * 0.45 + Vector3(0.0, 1.72, 0.0)
-		want_look = position + fwd * 22.0 + Vector3(0.0, 1.45, 0.0)
-		want_fov = 76.0
+		want_fov = 79.0 if nitro_active else (68.0 + clampf(absf(speed) * 0.22, 0.0, 8.5))
 	else:
 		_drone_angle += dt * 0.35
 		want_pos = position + Vector3(cos(_drone_angle) * 24.0, 13.5, sin(_drone_angle) * 24.0)
 		want_look = position + Vector3(0.0, 1.8, 0.0)
 		want_fov = 62.0
 
-	var k := 1.0 if cam_mode == CamMode.HOOD else minf(1.0, dt * 8.5)
-	_cam_pos_smooth = _cam_pos_smooth.lerp(want_pos, k)
-	_cam_look_smooth = _cam_look_smooth.lerp(want_look, minf(1.0, dt * 11.0))
+	_cam_pos_smooth = _cam_pos_smooth.lerp(want_pos, minf(1.0, dt * 9.5))
+	_cam_look_smooth = _cam_look_smooth.lerp(want_look, minf(1.0, dt * 12.0))
 	camera.global_position = _cam_pos_smooth
 	camera.look_at(_cam_look_smooth, Vector3.UP)
 	camera.fov = lerpf(camera.fov, want_fov, minf(1.0, dt * 6.0))
